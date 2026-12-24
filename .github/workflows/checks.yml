@@ -23,6 +23,8 @@ jobs:
           repository: ThirvenGree/dsh-censhu-inner-life
           ref: 585787b8ad60dcbac0ee12380ea532430ab9c344
           path: .inner
+      # .inner imports ../../dsh-cen-shu-life, the layout used when installed side by side.
+      - run: node -e "require('fs').symlinkSync('.life','dsh-cen-shu-life','junction')"
       - run: npm ci --prefix .life --ignore-scripts --no-audit --no-fund
       - run: node --check client.js && node --check host.js && node --test agency.test.js integration.test.js inner-agency.test.js control.test.js timeline.test.js focus-review.test.js request-history.test.js request-projection.test.js host-request-history.test.js request-projection-runtime.test.js
         env:
