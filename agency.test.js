@@ -50,7 +50,7 @@ test('共享规划只取本会话主动选择公开给规划且仍有效的打�
  const home=mkdtempSync(path.join(os.tmpdir(),'agency-share-'));
  try{
  const root=path.join(home,'censhu-agency');mkdirSync(root);
- writeFileSync(path.join(root,'owner.json'),JSON.stringify({sessionId:'main',until:now+5000}));
+ writeFileSync(path.join(root,'control.json'),JSON.stringify({version:2,sessionId:'main'}));
  writeFileSync(path.join(root,'state.json'),JSON.stringify({notes:[{id:'shown',text:'查旧窗扣',sessionId:'main',shareUntil:now+2000},{id:'private',sessionId:'main'},{id:'other',sessionId:'other',shareUntil:now+10000}]}));
  const dir=path.join(home,'censhu-inner-life');
  assert.deepEqual(agencyPlans(dir,'main',now).map(n=>n.id),['shown']);
@@ -64,4 +64,16 @@ test('未投递的崩溃恢复必须有同一会话序列依据，不盲重发',
  assert.ok(unchangedSession([{seq:24,type:'turn/end'}],pending));
  assert.equal(unchangedSession([{seq:25,type:'agent/inbox/spliced'}],pending),false);
  assert.equal(unchangedSession([],pending),false);
+});
+
+test('only fresh partner or artwork evidence opens an early cue check; current notBefore and expiry still apply',async()=>{
+ const {openCues}=await import('./prospective.js');
+ const n={id:'n',sessionId:'s',text:'去看原稿',triggerCue:'对方补充开放日',deliveredAt:now-60000};
+ const state2={...state,cursor:8,notes:[n]},signal={id:'chat:123',at:now-1000,原话:'原稿室周六才开放'};
+ const op=opportunity({...snap,cueChanges:[signal]},state2,now);
+ assert.ok(op.cueOnly);assert.deepEqual(openCues([n],'s',[signal],now),[n]);
+ assert.equal(openCues([{...n,notBefore:now+1}],'s',[signal],now).length,0);
+ assert.equal(openCues([{...n,expiresAt:now}],'s',[signal],now).length,0);
+ assert.equal(openCues([n],'other',[signal],now).length,0);
+ assert.equal(openCues([n],'s',[],now).length,0);
 });

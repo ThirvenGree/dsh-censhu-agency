@@ -7,6 +7,11 @@ const SNAPSHOT_KINDS=new Set(['runtime-context','skill-catalog','time-context','
 // Upper bounds for the real agency exchange that follows the snapshots. The newest
 // turn always stays, however large it is.
 export const HISTORY_LIMITS=Object.freeze({turns:30,chars:240000});
+/** 2026-11-15: the life plugin's context planner (model) decides how many agency turns stay. A valid decision
+ * replaces both fixed bounds (the planner and the compaction engine manage the window); otherwise HISTORY_LIMITS. */
+export function historyLimitsFor(turns){
+ return Number.isSafeInteger(turns)&&turns>=1?Object.freeze({turns,chars:Infinity}):HISTORY_LIMITS;
+}
 const isConversation=m=>['user','assistant','tool'].includes(m.role)&&!SNAPSHOT_KINDS.has(m.source?.kind);
 const isTurnStart=m=>m.role==='user'&&m.source?.kind==='plugin:dsh-censhu-agency';
 /** Index of the oldest agency turn inside the limits; earlier conversation is dropped. */
@@ -84,6 +89,19 @@ export function displayMessageIds(events){
    else if(!['runtime-context','skill-catalog','time-context'].includes(source?.kind))mixed=true;
  }
  finish();return ids;
+}
+
+/** 2026-11-30 (user: 常驻裁剪): the round projection in host.js only trims requests that carry that round's own
+ * message. A round DSH resumes after it starts, one still running while the plugin hot-reloads, or any other caller on
+ * the display session went out with the whole history (11-24: 12822 messages, 98.6 MiB, 22 min in the compaction
+ * engine; 11-29: 14051 messages, 143 MiB). Every such request is trimmed with the same limits; the current round's
+ * own requests are left to its projection. */
+export function standingHistoryRequest(options,{executionId,activeRun,events=[],turns}={}){
+ const bare=x=>String(x||'').replace(/^session-/,'');
+ if(!options?.sessionId||!executionId||bare(options.sessionId)!==bare(executionId)||!Array.isArray(options.messages))return options;
+ if(activeRun&&options.messages.some(m=>m.id===activeRun))return options;
+ const messages=agencyRequestHistory(options.messages,displayMessageIds(events),historyLimitsFor(turns));
+ return messages===options.messages?options:{...options,messages};
 }
 
 /** Explicit heuristic, not provider token accounting; excludes tool schemas. */

@@ -10,7 +10,7 @@ const now=Date.parse('2026-11-04T10:00:00+08:00');
 const options={enabled:true,agentsIdle:true,sessionId:'role'};
 const fixture=()=>({choice:{phase:'retry',run:'old-run',sessionId:'role',thread:'original-thread',retryAt:now+3600000,finished:true,failures:4,
   changes:[{id:'event',sourceRefs:['original']}],notes:[{id:'plan',revision:3}],notices:[{id:'notice'}]},
-  notes:[{id:'plan',revision:3}],geminiRetryAt:now+600000,rounds:{day:'2026-11-04',count:24},nextConsiderAt:now+7200000,
+  notes:[{id:'plan',revision:3}],geminiRetryAt:now+600000,rounds:{day:'2026-11-04',count:240},nextConsiderAt:now+7200000,
   actionLedger:{done:'receipt'},cursor:7,generation:'g',history:[]});
 
 test('manual recovery clears only the waiting time of an untouched retry opportunity',()=>{
@@ -76,7 +76,7 @@ test('POST recovery uses the local CSRF guard, persists the original opportunity
   assert.equal(saved.history.at(-1).type,'恢复原打算');assert.equal(saved.history.at(-1).run,'old-run');
   assert.equal(call('retry','POST',headers).code,409);
   await new Promise(setImmediate);
-  assert.equal(call('state').body.status,'今日主动回合已达24次');
+  assert.equal(call('state').body.status,'今日普通主动回合达到安全上限 240 次；恢复判断仍可进行');
   assert.equal(fs.readFileSync(path.join(home,'censhu-inner-life/actions.json'),'utf8'),ledger);
  }finally{
   for(const off of offs.reverse())off();Date.now=clock;
@@ -90,7 +90,7 @@ test('crashed delivered turn reconsiders with the same action-ledger thread',asy
  const choice={phase:'delivered',run:'r',thread:'stable-task',notes:[]};
  const events=[{type:'user/message',data:{id:'r'}},{type:'tool/call',data:{name:'generate_image'}}];
  const next=recoverInterruptedChoice(choice,events,123);
- assert.equal(next.phase,'retry');assert.equal(next.thread,'stable-task');assert.equal(next.needsVerification,true);
+ assert.equal(next.phase,'verify');assert.equal(next.thread,'stable-task');assert.equal(next.needsVerification,true);
  assert.throws(()=>recoverInterruptedChoice(choice,[],123),/核对/);
  assert.equal(recoverInterruptedChoice(choice,[...events,{type:'turn/end'}],123),choice);
 });

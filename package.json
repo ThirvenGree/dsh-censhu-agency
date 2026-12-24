@@ -27,6 +27,17 @@
   "description": "岑舒主动进行：双模型处境判断与可恢复的生活意向",
   "files": [
     "host.js",
+    "light-notes.js",
+    "contact-settle.js",
+    "own-settle.js",
+    "schedule-provider.js",
+    "activity-context.js",
+    "workspace-guard.js",
+    "presence.js",
+    "recovery-decision.js",
+    "leaked-parameters.js",
+    "format-artifacts.js",
+    "plan-choice-request.js",
     "core.js",
     "client.js",
     "integration.js",
@@ -34,6 +45,8 @@
     "cordis.patch.yml",
     "README.md",
     "continuity.js",
+    "day-log.js",
+    "weigh.js",
     "prospective.js",
     "verify-sent.js",
     "request-history.js",
@@ -44,6 +57,12 @@
     "scope-audit.mjs",
     "safety.js",
     "request-guard.js",
-    "uninstall.mjs"
+    "uninstall.mjs",
+    "considerations.js",
+    "round-budget.js",
+    "entropy-link.js",
+    "pet-motions.js",
+    "life-handover.js",
+    "diary-actions.js"
   ]
 }

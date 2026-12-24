@@ -115,7 +115,8 @@ test('contact outcomes report what happened and keep the reason unknown', async(
  const rows=[{ids:['1'],observed:{kind:'engaged',latencyMs:10*M}},{ids:['2'],observed:{kind:'brief',latencyMs:30*M}},{ids:['3']},{ids:['4']},{ids:[]}];
  const out=contactOutcomes(rows);assert.equal(out.最近发出,4);assert.equal(out.收到来信,2);assert.equal(out.最近连续未见来信,2);assert.deepEqual(out.来信方式,{有内容地接话:1,简短应答:1});assert.equal(out.回应用时中位分钟,10);assert.match(out.说明,/原因未知/);
  assert.deepEqual(contactOutcomes([{ids:['1'],observed:{}}]).来信方式,{还没判断:1});
- assert.deepEqual(validReplyOutcome({kind:'less',basis:'让少发'}),{kind:'less',basis:'让少发'});assert.equal(validReplyOutcome({kind:'angry',basis:'x'}),null);
+ assert.deepEqual(validReplyOutcome({kind:'less',basis:'让少发'}),{kind:'less',basis:'让少发'});assert.deepEqual(validReplyOutcome({kind:'只回了个表情',basis:'x'}),{kind:'只回了个表情',basis:'x'},'the kind of reply is the model’s own words (2026-12-06)');assert.deepEqual(validReplyOutcome({kind:'',basis:'x'}),{kind:'unclear',basis:'x'});assert.equal(validReplyOutcome({kind:'<b>',basis:'x'}),null);
+ assert.deepEqual(contactOutcomes([{ids:['1'],observed:{kind:'只回了个表情'}}]).来信方式,{只回了个表情:1});
 });
 
 test('idle facts count turns with no action and leave failed turns out', async()=>{

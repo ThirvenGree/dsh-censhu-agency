@@ -10,3 +10,4 @@ node_modules/
 *-tests.txt
 *-test.txt
 *result*.txt
+*.before-*

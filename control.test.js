@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {pathToFileURL} from 'node:url';
-import {signal,observations,replyOrder,takeReply,owner,current} from './control.mjs';
+import {signal,observations,replyOrder,takeReply,owner,activeOwner,current} from './control.mjs';
 import {opportunity} from './core.js';
 import {commitDelivery} from './continuity.js';
 const {isReadOnlyTool}=await import(process.env.LIFE_PLUGIN_ROOT?pathToFileURL(path.resolve(process.env.LIFE_PLUGIN_ROOT,'lib/tool-semantics.js')):new URL('../dsh-cen-shu-life/lib/tool-semantics.js',import.meta.url));
@@ -47,6 +47,7 @@ test('真实生活接口只接受角色选择的合法候选，读当前所做�
  call('end',{eventId:ev.id});assert.ok(!engine.state.active.some(x=>x.id===ev.id));
  fs.writeFileSync(path.join(dir,'current.json'),JSON.stringify({sessionId:'role',until:Date.now()+60000,activity:'翻照片',thought:'窗框怎么连起来的'}));
  assert.equal(engine.life().activity,'翻照片');assert.equal(engine.life().currentThought,'窗框怎么连起来的');
+ fs.writeFileSync(path.join(dir,'current.json'),JSON.stringify({sessionId:'role',until:1,activity:'旧活动'}));assert.equal(engine.life().activitySource,'unconfirmed');assert.ok(engine.life().scheduledActivity);assert.equal(engine.life().activity,'当前活动尚未确认');
 }));
 test('生活候选不进入选题，必须主动采纳；放下与重复提交都可核对',{skip:!process.env.AGENCY_PROFILE},profile(async(home)=>{
  const dir=path.join(process.env.AGENCY_PROFILE,'node_modules/dsh-cen-shu-life/lib');
@@ -135,6 +136,39 @@ test('paused host keeps the lease until explicit guarded release and reclaims wi
  assert.equal(call('release','POST',state.csrf).code,200);assert.equal(owner('role'),false);
  assert.equal(call('enable','POST',state.csrf).value.enabled,false);assert.equal(owner('role'),true);
  }finally{for(const off of dispose.reverse())off();}
+}));
+
+test('registered plan tool separates edits, exact partner lines and scoped page receipts across restarts',profile(async home=>{
+ const {apply}=await import('./host.js');
+ const {sharedLifeContext}=await import(process.env.LIFE_PLUGIN_ROOT?pathToFileURL(path.join(process.env.LIFE_PLUGIN_ROOT,'lib/shared-context.js')):new URL('../dsh-cen-shu-life/lib/shared-context.js',import.meta.url));
+ const write=(file,value)=>{const p=path.join(home,file);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,JSON.stringify(value));};
+ write('characters/censhu/integration.json',{sessionId:'role'});write('speak-up-config.json',{总开关:false});write('censhu-inner-life/display-session.json',{sessionId:'life'});
+ const t0=Date.now()-3*86400000,quote='读书会改在周日',outside='仅其他会话可见';
+ write('cen-shu-life/partner-lines.json',{items:[{at:t0,sessionId:'role',text:quote},{at:t0+10,sessionId:'other',text:outside}]});
+ write('censhu-agency/state.json',{version:1,history:[],notes:[{id:'old',revision:1,sessionId:'role',text:'周末安排',dependsOn:quote,dependsCheckedAt:t0}]});
+ const read=(name,fallback)=>{try{return JSON.parse(fs.readFileSync(path.join(home,'cen-shu-life',name)));}catch{return fallback;}};
+ const life=sharedLifeContext({bound:id=>id==='role',read});
+ const off=[],listeners=new Map(),tools=new Map(),noop=()=>()=>{};
+ const ctx={provide(k,v){this[k]=v;},agents:{roots:()=>[]},tools:{register(t){tools.set(t.name,t);return ()=>{};},guard:noop},webServer:{register:noop},
+  on(k,v){listeners.set(k,v);return ()=>{};},effect(f){const cleanup=f();if(typeof cleanup==='function')off.push(cleanup);},cenShuLifeShared:{planPartnerSource:life.planPartnerSource,judge:async(_p,_s,input,opt)=>{assert.equal(opt.feature,'agency-plan-evidence');return {relation:'supports',reason:'测试材料直接确认了时间'};}},cenShuInnerLife:{}};
+ const dispose=()=>{while(off.length)off.pop()();};
+ try{
+  apply(ctx);
+  const run=(args,session='role')=>{const out=tools.get('censhu_agency_note').execute(args,{agent:{session:{id:session}}});const first=x=>JSON.parse(x)[0];return out?.then?out.then(first):first(out);};
+  assert.equal(run({action:'read'}).dependsCheckedAt,undefined);
+  const keep={action:'keep',id:'old',revision:1,text:'周末安排',dependsOn:quote};
+  assert.throws(()=>run({...keep,dependsOn:outside,dependsSource:'partner',dependsQuote:outside}),/找不到/);
+  const checked=await run({...keep,dependsSource:'partner',dependsQuote:quote});assert.equal(checked.dependsCheckedAt,t0);
+  const unchanged=run({...keep,revision:2});assert.equal(unchanged.dependsRecordedAt,t0);assert.deepEqual(unchanged.dependsEvidence,checked.dependsEvidence);
+  const event=(sid,type,data)=>listeners.get('session/event')({id:sid},{type,data});
+  const pageText='周日下午闭馆';
+  const page=(sid,id,isError=false)=>{event(sid,'tool/call',{callId:id,name:'web_fetch'});event(sid,'tool/result',{message:{toolCallId:id,isError,content:[{type:'text',text:pageText}]}});};
+  const cite={...keep,revision:3,dependsOn:pageText,dependsSource:'page',dependsQuote:pageText};
+  page('other','foreign');page('role','failed',true);assert.throws(()=>run(cite),/找不到/);
+  page('role','actual');const updated=await run(cite);assert.equal(updated.dependsEvidence.id,'role:actual');
+  event('role','turn/end',{});assert.throws(()=>run({...cite,revision:4}),/找不到/);
+  dispose();apply(ctx);assert.deepEqual(run({action:'read'}).dependsEvidence,updated.dependsEvidence);
+ }finally{dispose();}
 }));
 
 test('all three native control implementations are identical',{skip:!process.env.INNER_PLUGIN_ROOT||!process.env.LIFE_PLUGIN_ROOT},()=>{
@@ -230,11 +264,27 @@ for(const [scenario,calls,phase,policyMode] of [
   try{
    Date.now=()=>now;apply(ctx);await new Promise(resolve=>setImmediate(resolve));
    const saved=JSON.parse(fs.readFileSync(path.join(dir,'state.json')));
-   assert.equal(saved.choice.phase,phase);
-   assert.equal(!!saved.choice.actionStarted,phase==='verify');
+   // 2026-12-08: a round whose actions are unknown is parked (state.unverified) and no longer holds state.choice
+   const choice=phase==='verify'?saved.unverified?.at(-1):saved.choice;
+   if(phase==='verify'){assert.equal(saved.choice,null);assert.equal(saved.unverified.length,1);assert.ok(saved.unverified[0].calls.length>0,'the calls it made are kept');}
+   assert.equal(choice.phase,phase);
+   assert.equal(!!choice.actionStarted,phase==='verify');
    if(ledger)assert.equal(ledger.view().length>0,phase==='verify','ledger and opportunity recovery must use the same service judgment');
-   assert.equal(saved.choice.retryAt,phase==='retry'?now+300000:undefined);
+   assert.equal(choice.retryAt,phase==='retry'?now+300000:undefined);
    assert.ok(saved.history.some(r=>r.type==='工具报错'));
   }finally{Date.now=oldClock;for(const off of offs.reverse())off();}
  }));
 }
+
+test('expired or missing runtime lease keeps takeover; queued replies survive until recovery',profile((home,dir)=>{
+ const id=signal('抖音来信','pause-case','new message');replyOrder(id,'ok','role');
+ fs.writeFileSync(path.join(dir,'owner.json'),JSON.stringify({sessionId:'role',until:1}));
+ assert.equal(owner('role'),true);assert.equal(activeOwner('role'),false);
+ assert.equal(takeReply(id),null);assert.ok(fs.existsSync(path.join(dir,'observations',id+'.reply')));
+ assert.ok(signal('B站通知','while-paused','notice'));
+ fs.rmSync(path.join(dir,'owner.json'));assert.equal(owner('role'),true);
+ fs.writeFileSync(path.join(dir,'owner.json'),JSON.stringify({sessionId:'role',until:Date.now()+60000}));
+ assert.equal(takeReply(id).text,'ok');assert.equal(takeReply(id),null);
+ fs.writeFileSync(path.join(dir,'control.json'),JSON.stringify({version:2,sessionId:'role',disabled:true}));
+ assert.equal(owner(),false);assert.equal(signal('B站通知','released','notice'),false);
+}));

@@ -14,6 +14,10 @@ export function revise(service,sessionId,run,a){
  return result;
 }
 export function nextWindow(minutes,now){
- if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw Error('可在1至1440分钟后重新考虑');
+ // 2026-12-06 (user: 都修): a count written as text ("90") or with a fraction is read as the nearest whole minute; the
+ // range stays, and the refusal says which field it is about, so the next call can put it right.
+ if(typeof minutes==='string'&&minutes.trim()!==''&&Number.isFinite(Number(minutes)))minutes=Number(minutes);
+ if(typeof minutes==='number'&&Number.isFinite(minutes))minutes=Math.round(minutes);
+ if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw Error(minutes===undefined?'没有写 minutes：要写从现在起多少分钟后再考虑（1 至 1440 的整数）':'minutes 要是 1 至 1440 的整数（从现在起多少分钟后再考虑）');
  return now+minutes*60000;
 }

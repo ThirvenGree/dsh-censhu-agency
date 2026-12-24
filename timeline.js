@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {dependencyRecord} from './prospective.js';
 
 export function displayId(row){
  if(/^[0-9a-f]{24}$/.test(row.timelineId||''))return 'process:agency:'+row.timelineId;
@@ -33,10 +34,12 @@ export function watchDisplay(home,refresh){
 }
 const local=t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'});
 export function describePlan(n){
- return [n.text,n.triggerCue&&'遇到这个情境再想起：'+n.triggerCue,n.cancelWhen&&'可能放下的条件：'+n.cancelWhen,n.resume&&'接回时从这里继续：'+n.resume,n.eventId&&'等到事件'+(n.when==='event-end'?'结束':'推进')+'：'+n.eventId,n.due&&'提醒时间：'+local(n.due),n.shareUntil&&'规划参考至：'+local(n.shareUntil)].filter(Boolean).join('\n');
+ const dep=dependencyRecord(n);
+ const dependency=dep&&'取决于：'+n.dependsOn+'（'+[Number.isFinite(dep.recordedAt)&&'事实记录于 '+local(dep.recordedAt),dep.proof?(!dep.proof.truncated&&dep.proof.assessment?.relation==='supports'?'上次核对依据来自 ':'已找到引文于 ')+local(dep.proof.at)+(dep.proof.truncated?' · 来源截断，待补读':dep.proof.assessment?' · '+dep.proof.assessment.reason:' · 含义待判断'):'尚无核对依据'].filter(Boolean).join('，')+'）';
+ return [n.text,n.triggerCue&&'遇到这个情境再想起：'+n.triggerCue,n.cancelWhen&&'可能放下的条件：'+n.cancelWhen,n.resume&&'接回时从这里继续：'+n.resume,dependency,n.eventId&&'等到事件'+(n.when==='event-end'?'结束':'推进')+'：'+n.eventId,n.due&&'提醒时间：'+local(n.due),n.shareUntil&&'规划参考至：'+local(n.shareUntil)].filter(Boolean).join('\n');
 }
 export function describeActivity(v){
- return [v.activity,v.attentionCue&&'专注期间仍想留意：'+v.attentionCue,({__proto__:null,tired:'感到疲惫',rested:'精力尚好',uncertain:'还说不清精力如何'})[v.energy]||v.energy,v.judgment&&'此刻的判断：'+v.judgment,v.thought&&'当时的想法：'+v.thought,'有效至：'+local(v.until)].filter(Boolean).join('\n');
+ return [v.activity,v.alongside&&'同时在做：'+v.alongside,v.changed&&'和之前相比变了：'+v.changed,v.attentionCue&&'专注期间仍想留意：'+v.attentionCue,({__proto__:null,tired:'感到疲惫',rested:'精力尚好',uncertain:'还说不清精力如何'})[v.energy]||v.energy,v.judgment&&'此刻的判断：'+v.judgment,v.thought&&'当时的想法：'+v.thought,'有效至：'+local(v.until)].filter(Boolean).join('\n');
 }
 
 export function acknowledgeSeenAgency(home,seen){

@@ -6,10 +6,14 @@
 const registryKey=Symbol.for('dsh.censhu.request-projectors.v1');
 const originalKey=Symbol.for('cordis.original');
 
-function acceptProjection(previous,value){
+// 2026-12-09 (user: 给dsh目前所有的模型调用都加上每天随机的温度): a projector registered with mayChange:['temperature']
+// (lib/daily-temperature.js through host.js) may set that one field; routing and the rest stay closed to every projector.
+const MAY_CHANGE=new Set(['temperature']);
+function acceptProjection(previous,value,mayChange=[]){
  if(value===undefined||value===previous)return previous;
  if(!value||typeof value!=='object'||!Array.isArray(value.messages))throw Error('请求投影必须返回包含 messages 的请求');
  for(const key of ['provider','model','sessionId','signal','reasoningEffort','temperature','maxTokens','stop']){
+   if(mayChange.includes(key)&&MAY_CHANGE.has(key)&&(value[key]===undefined||(typeof value[key]==='number'&&Number.isFinite(value[key])&&value[key]>=0&&value[key]<=2)))continue;
    if(value[key]!==previous[key])throw Error('请求投影不得修改路由或执行字段：'+key);
  }
  const projected={...previous,...value,messages:Object.freeze([...value.messages])};
@@ -24,7 +28,7 @@ async function projectRequest(entries,options,{prepared,phase='dispatch'}={}){
  for(const entry of entries){
    if(phase==='dispatch'){entry.calls++;entry.lastAt=Date.now();}
    try{
-     const projected=acceptProjection(request,await entry.project(request,{prepared,phase}));
+     const projected=acceptProjection(request,await entry.project(request,{prepared,phase}),entry.mayChange);
      if(projected!==request)entry.preserveIdentity?.(request,projected);
      if(projected!==request&&phase==='dispatch')entry.changed++;
      request=projected;
@@ -53,7 +57,7 @@ export async function previewRequestProjectors(llm,request,{beforePriority=Infin
  * Replacing an id is HMR-safe: disposing the old owner never removes the new one.
  * Projectors must be pure and may replace messages/tools, never durable history.
  */
-export function installRequestProjector(llm,{id,priority=50,project,onError,preserveIdentity}){
+export function installRequestProjector(llm,{id,priority=50,project,onError,preserveIdentity,mayChange=[]}){
  const runtime=runtimeOf(llm);
  if(!runtime||typeof runtime.adapterStream!=='function')throw Error('DSH 最终请求投影接口不可用');
  if(typeof id!=='string'||!id||typeof project!=='function'||!Number.isFinite(priority))throw Error('请求投影注册参数无效');
@@ -65,14 +69,18 @@ export function installRequestProjector(llm,{id,priority=50,project,onError,pres
      const receiver=this,entries=ordered(registry);
      return (async function*(){
        const request=await projectRequest(entries,options,{prepared,phase:'dispatch'});
-       yield* original.call(receiver,request,prepared);
+       // A prepared call is checked against the config it was prepared with (DSH dsh-llm adapterStream: "prepared LLM
+       // call config changed before adapter dispatch"); the one field a projector may set goes into that config too.
+       const held=prepared&&request.temperature!==options.temperature&&prepared.config&&typeof prepared.config==='object'
+         ?{...prepared,config:{...prepared.config,temperature:request.temperature}}:prepared;
+       yield* original.call(receiver,request,held);
      })();
    };
    registry.wrapped=wrapped;
    Object.defineProperty(runtime,'adapterStream',{configurable:true,writable:true,value:wrapped});
    Object.defineProperty(runtime,registryKey,{configurable:true,value:registry});
  }
- const entry={id,priority,project,onError,preserveIdentity,order:registry.sequence++,calls:0,changed:0,failures:0};
+ const entry={id,priority,project,onError,preserveIdentity,mayChange:Array.isArray(mayChange)?mayChange.filter(k=>MAY_CHANGE.has(k)):[],order:registry.sequence++,calls:0,changed:0,failures:0};
  registry.entries.set(id,entry);
  let disposed=false;
  return ()=>{

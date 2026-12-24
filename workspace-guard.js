@@ -5,9 +5,20 @@ const DOUYIN_SOCIAL = /^douyin_(chat_|notice_|social_note|spark_|browser_open)/;
 // 2026-11-09：这里要写 bili.mjs 的命令名，不是脚本文件名。只读的 rcmd、search、video、comments、debrief 不拦。
 const BILI_WATCH_CMDS = new Set(['view', 'watch-video', 'feed', 'like', 'fav', 'video-danmaku']);
 const BILI_SOCIAL_CMDS = new Set(['dm', 'dm-read', 'dm-await', 'comment', 'comment-del', 'comment-await', 'watch', 'danmaku', 'await', 'dynamic', 'dynamic-image', 'dynamic-edit', 'ai-share']);
+const platformEvents = new Map([
+  ['douyin-watch', '刷抖音'], ['bili-watch', '看 B 站'], ['browser', '使用本机浏览器'], ['twitter', '使用推特'], ['qzone', '发 QQ 空间'], ['drawing', '画一张真的画']
+]);
+export function workspaceEvents(registry = globalThis[Symbol.for('dsh.censhu.workspaces.v1')]) {
+  const entries = [...(registry?.values() || [])];
+  return [...platformEvents].filter(([place]) => entries.some(e => typeof e.handoff === 'function' && Object.hasOwn(e.places || {}, place)))
+    .map(([place, name]) => ({id: 'workspace:' + place, name, place}));
+}
 export function workspacePlaceFor(name, args = {}) {
   const base = String(name || '').replace(/^mcp__.+?__/, '');
+  if (/^censhu_twitter_(?:read|public|private|media_view|action)$/.test(base)) return 'twitter';
   if (/^browser_(task|handoff|direct_)/.test(base) || /^bsk_/.test(base)) return 'browser';
+  // 2026-12-01: posting on QQ空间 (and keeping or passing on a life event for it) is done in the QQ空间 workspace
+  if (base === 'qq_qzone') return ['publish', 'decision', 'preview'].includes(args?.action) ? 'qzone' : null;
   if (base === 'douyin_revisit_start') return 'douyin-revisit';
   if (/^douyin_/.test(base)) return DOUYIN_READ_OK.has(base) ? null : DOUYIN_SOCIAL.test(base) ? 'douyin-social' : 'douyin-watch';
   if (/^bili_(dm_view|media_save|media_remove)$/.test(base)) return 'bili-social';
